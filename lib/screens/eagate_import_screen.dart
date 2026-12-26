@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import '../widgets/keyboard_inset.dart';
 
 class EagateImportScreen extends StatefulWidget {
   const EagateImportScreen({super.key});
@@ -129,6 +130,7 @@ class _EagateImportScreenState extends State<EagateImportScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
         title: const Text('スコア取得'),
         backgroundColor: const Color(0xFF260606),
@@ -138,7 +140,8 @@ class _EagateImportScreenState extends State<EagateImportScreen> {
           onPressed: () => Navigator.pop(context),
         ),
       ),
-      body: Stack(
+      body: KeyboardInset(
+        child: Stack(
         children: [
           InAppWebView(
             initialUrlRequest: URLRequest(url: _scoreUrl),
@@ -215,6 +218,7 @@ class _EagateImportScreenState extends State<EagateImportScreen> {
               ),
             ),
         ],
+      ),
       ),
     );
   }

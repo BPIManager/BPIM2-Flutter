@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import '../widgets/disclaimer_dialog.dart';
+import '../widgets/draggable_fab.dart';
+import '../widgets/external_links.dart';
+import '../widgets/keyboard_inset.dart';
 import 'eagate_import_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -26,6 +29,7 @@ class _HomeScreenState extends State<HomeScreen> {
     supportMultipleWindows: true,
     javaScriptCanOpenWindowsAutomatically: true,
     allowsBackForwardNavigationGestures: true,
+    useShouldOverrideUrlLoading: true,
     userAgent:
         'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
   );
@@ -115,10 +119,17 @@ class _HomeScreenState extends State<HomeScreen> {
     CreateWindowAction action,
   ) async {
     if (!mounted) return false;
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _AuthPopup(windowId: action.windowId),
+    final url = action.request.url;
+    if (isExternalLink(url)) {
+      await openExternally(url!);
+      return false;
+    }
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => _AuthPopup(windowId: action.windowId),
+      ),
     );
     return true;
   }
@@ -139,7 +150,8 @@ class _HomeScreenState extends State<HomeScreen> {
       canPop: false,
       onPopInvokedWithResult: _onPopInvoked,
       child: Scaffold(
-        body: SafeArea(
+        resizeToAvoidBottomInset: false,
+        body: KeyboardInset(
           child: Stack(
             children: [
               InAppWebView(
@@ -150,6 +162,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 onWebViewCreated: (c) => _bpiController = c,
                 onLoadStop: _onPageLoaded,
                 onCreateWindow: _onCreateWindow,
+                shouldOverrideUrlLoading: _onNavigate,
               ),
               if (_importing)
                 const Positioned(
@@ -158,45 +171,98 @@ class _HomeScreenState extends State<HomeScreen> {
                   right: 0,
                   child: LinearProgressIndicator(),
                 ),
+              Positioned.fill(
+                child: DraggableFab(
+                  child: FloatingActionButton(
+                    onPressed: _importing ? null : _onFabPressed,
+                    backgroundColor: const Color(0xFF260606),
+                    foregroundColor: Colors.white,
+                    child: _importing
+                        ? const SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(
+                              color: Colors.white,
+                              strokeWidth: 2,
+                            ),
+                          )
+                        : const Icon(Icons.sync),
+                  ),
+                ),
+              ),
             ],
           ),
-        ),
-        floatingActionButton: FloatingActionButton(
-          onPressed: _importing ? null : _onFabPressed,
-          backgroundColor: const Color(0xFF260606),
-          foregroundColor: Colors.white,
-          child: _importing
-              ? const SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(
-                    color: Colors.white,
-                    strokeWidth: 2,
-                  ),
-                )
-              : const Icon(Icons.sync),
         ),
       ),
     );
   }
 }
 
-class _AuthPopup extends StatelessWidget {
+/// 同じ窓で外のリンクへ移るときは、アプリの外で開く
+Future<NavigationActionPolicy> _onNavigate(
+  InAppWebViewController controller,
+  NavigationAction action,
+) async {
+  final url = action.request.url;
+  if (!action.isForMainFrame || !isExternalLink(url)) {
+    return NavigationActionPolicy.ALLOW;
+  }
+  await openExternally(url!);
+  return NavigationActionPolicy.CANCEL;
+}
+
+/// ログインで開く別窓。外のリンクだと分かったら、ブラウザに渡して閉じる
+class _AuthPopup extends StatefulWidget {
   const _AuthPopup({required this.windowId});
 
   final int windowId;
 
   @override
+  State<_AuthPopup> createState() => _AuthPopupState();
+}
+
+class _AuthPopupState extends State<_AuthPopup> {
+  bool _closed = false;
+
+  void _close() {
+    if (_closed || !mounted) return;
+    _closed = true;
+    Navigator.of(context).pop();
+  }
+
+  /// window.open の行き先は、開いたあとでしか分からないことがある
+  Future<bool> _handOff(WebUri? url) async {
+    if (_closed || !isExternalLink(url)) return false;
+    _close();
+    await openExternally(url!);
+    return true;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Dialog.fullscreen(
-      child: InAppWebView(
-        windowId: windowId,
-        initialSettings: InAppWebViewSettings(
-          javaScriptEnabled: true,
-          userAgent:
-              'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
+    return Scaffold(
+      resizeToAvoidBottomInset: false,
+      appBar: AppBar(
+        toolbarHeight: 44,
+        leading: IconButton(icon: const Icon(Icons.close), onPressed: _close),
+      ),
+      body: KeyboardInset(
+        child: InAppWebView(
+          windowId: widget.windowId,
+          initialSettings: InAppWebViewSettings(
+            javaScriptEnabled: true,
+            useShouldOverrideUrlLoading: true,
+            userAgent:
+                'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
+          ),
+          shouldOverrideUrlLoading: (controller, action) async {
+            return await _handOff(action.request.url)
+                ? NavigationActionPolicy.CANCEL
+                : NavigationActionPolicy.ALLOW;
+          },
+          onLoadStart: (controller, url) => _handOff(url),
+          onCloseWindow: (_) => _close(),
         ),
-        onCloseWindow: (_) => Navigator.of(context).pop(),
       ),
     );
   }
