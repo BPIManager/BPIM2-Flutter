@@ -32,7 +32,8 @@ jobs:
 
       - run: flutter pub get
 
-      - run: flutter analyze
+      # info（非推奨の予告など）では落とさない。警告とエラーは失敗にする
+      - run: flutter analyze --no-fatal-infos
 
       - run: flutter test
 
