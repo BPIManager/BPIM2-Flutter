@@ -24,9 +24,10 @@ jobs:
         with:
           persist-credentials: false
 
+      # 版を固定する。3.50 は Gradle 9.3.1 以上が必要で、このプロジェクトは 8.14
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.x"
+          flutter-version: "3.47.4"
           channel: stable
           cache: true
 
@@ -37,20 +38,25 @@ jobs:
 
       - run: flutter test
 
-  # ビルド&リリースは push 時（PR では回さない）のみ実行する
+  # ビルドは PR でも回して、master に入れる前に失敗へ気づけるようにする
   build-android:
     name: Build Android APK
     needs: verify
-    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
 
+      # ランナー標準の Java は Gradle 8.14 が対応しないので、使う版を指定する
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.x"
+          flutter-version: "3.47.4"
           channel: stable
           cache: true
 
@@ -78,6 +84,8 @@ jobs:
   release:
     name: Create GitHub Release
     needs: [build-android]
+    # リリースは push 時（PR では回さない）のみ作る
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     concurrency:
       group: release
