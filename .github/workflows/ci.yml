@@ -68,8 +68,43 @@ jobs:
           dart run flutter_launcher_icons
           dart run flutter_native_splash:create
 
+      # 鍵が変わると上書きインストールできないので、配布するビルドは必ず同じ鍵で署名する
+      - name: Prepare signing key
+        if: github.event_name == 'push'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [[ -z "$KEYSTORE_BASE64" || -z "$KEYSTORE_PASSWORD" ]]; then
+            echo "::error::Secret の ANDROID_KEYSTORE_BASE64 と ANDROID_KEYSTORE_PASSWORD を登録してください（README の「リリース用の署名」）"
+            exit 1
+          fi
+          base64 -d <<< "$KEYSTORE_BASE64" > "$RUNNER_TEMP/release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      # PR に本物の鍵は渡さず、使い捨ての鍵で同じ署名の手順を確かめる
+      - name: Prepare throwaway signing key
+        if: github.event_name != 'push'
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/release.jks" -storepass throwaway \
+            -alias bpim2 -keyalg RSA -keysize 2048 -validity 1 -dname "CN=BPIM2 PR build"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      # ビルド番号は実行のたびに増える番号にして、必ず前のリリースより新しくする
       - name: Build APK (release)
-        run: flutter build apk --release
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ github.event_name == 'push' && secrets.ANDROID_KEYSTORE_PASSWORD || 'throwaway' }}
+        run: flutter build apk --release --build-number=${{ github.run_number }}
+
+      - name: Verify signature
+        run: |
+          signer=$("$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs \
+            build/app/outputs/flutter-apk/app-release.apk)
+          echo "$signer"
+          if grep -q "CN=Android Debug" <<< "$signer"; then
+            echo "::error::デバッグ用の鍵で署名されています"
+            exit 1
+          fi
 
       - name: Rename APK
         run: mv build/app/outputs/flutter-apk/app-release.apk bpim2-flutter-android.apk
@@ -133,7 +168,8 @@ jobs:
             2. 「提供元不明のアプリ」のインストールを許可
             3. APK をタップしてインストール
 
-            > この APK はデバッグ証明書で署名されています。詳しくは [README](https://github.com/${{ github.repository }}/blob/main/README.md) のセキュリティ注意事項をご確認ください。
+            > 「既存のパッケージと競合する」と出てインストールできないときは、前のバージョンをアンインストールしてから入れてください。署名が変わったためで、必要なのは一度だけです。スコアはサーバーにあるので消えません（ログインはし直しになります）。
+            > 詳しくは [README](https://github.com/${{ github.repository }}/blob/master/README.md) のセキュリティ注意事項をご確認ください。
           files: |
             dist/bpim2-flutter-android.apk
           draft: false

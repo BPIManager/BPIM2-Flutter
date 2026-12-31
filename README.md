@@ -45,7 +45,8 @@ beatmania IIDX の スコア管理 Web アプリ「[BPIM2](https://bpi2.poyashi.
 
 ### Android APK の署名について
 
-- Releases で配布している APK は デバッグ証明書で署名されています（Google Play には公開していないため）。
+- 1.1.0 以降の APK は、毎回同じ鍵で署名しています。
+- それより前の APK は、ビルドごとに違うデバッグ用の鍵で署名されています。1.1.0 以降へ上げるときに「既存のパッケージと競合する」と出たら、一度だけアンインストールしてから入れ直してください。スコアはサーバーにあるので消えません（ログインはし直しになります）。
 - **信頼性が気になる場合は、ご自身でビルドして使用することを推奨します。**
 
 ### 免責事項
@@ -86,7 +87,29 @@ flutter build apk --release
 # 出力: build/app/outputs/flutter-apk/app-release.apk
 ```
 
-リリース用に独自の署名を行う場合は [Flutter 公式ドキュメント](https://docs.flutter.dev/deployment/android#signing-the-app) を参照してください。
+手元のビルドは、デバッグ用の鍵で署名されます。
+
+##### リリース用の署名
+
+`master` かタグへの push で作る APK は、リポジトリの Secret に登録した鍵で署名します。登録が無いとビルドは失敗します。
+
+```bash
+# 鍵を作る（最初の一度だけ。パスワードを聞かれます）
+keytool -genkeypair -keystore bpim2-release.jks -alias bpim2 -keyalg RSA -keysize 2048 -validity 10000
+
+# Secret に登録する文字列を作る
+base64 < bpim2-release.jks | tr -d '\n' > bpim2-release.txt
+
+# Firebase に登録する SHA-1 を見る
+keytool -list -v -keystore bpim2-release.jks -alias bpim2
+```
+
+| Secret                      | 値                           |
+| --------------------------- | ---------------------------- |
+| `ANDROID_KEYSTORE_BASE64`   | `bpim2-release.txt` の中身   |
+| `ANDROID_KEYSTORE_PASSWORD` | 鍵を作るときに決めたパスワード |
+
+**鍵とパスワードは、リポジトリに入れずに必ず控えを残してください。** なくすと、また全員がアンインストールしないと更新できなくなります。
 
 Google ログインで端末のアカウントを選べるようにするには、Firebase コンソール（bpimv2）に Android アプリ `com.BPIManager.bpim2_flutter` を追加し、署名に使う証明書の SHA-1 を登録してください。Google Play で配布する場合は、Play Console の「アプリの署名」にある SHA-1 も必要です。未登録のときは、従来のログイン画面が開きます。
 
