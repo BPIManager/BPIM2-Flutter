@@ -1,9 +1,11 @@
+import 'package:bpim2_flutter/auth/device_google_sign_in.dart';
 import 'package:bpim2_flutter/eagate/scraper_message.dart';
 import 'package:bpim2_flutter/widgets/draggable_fab.dart';
 import 'package:bpim2_flutter/widgets/external_links.dart';
 import 'package:bpim2_flutter/widgets/keyboard_inset.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -20,6 +22,22 @@ void main() {
       ScraperMessage.parse('{"type":"error","message":"HTTP 500"}'),
       isA<ScraperError>().having((e) => e.message, 'message', 'HTTP 500'),
     );
+  });
+
+  test('Google ログインの設定不足を、キャンセルと見分ける', () {
+    String status(GoogleSignInExceptionCode code, [String? description]) =>
+        googleFailureStatus(
+          GoogleSignInException(code: code, description: description),
+        );
+    expect(status(GoogleSignInExceptionCode.canceled), 'canceled');
+    expect(
+      status(
+        GoogleSignInExceptionCode.canceled,
+        '[16] Account reauth failed.',
+      ),
+      'unavailable',
+    );
+    expect(status(GoogleSignInExceptionCode.unknownError), 'unavailable');
   });
 
   test('Notion は外で開き、BPIM2 とログインの画面はアプリ内に残す', () {

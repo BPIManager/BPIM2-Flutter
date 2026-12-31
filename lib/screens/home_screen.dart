@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import '../auth/device_google_sign_in.dart';
 import '../eagate/background_scraper.dart';
 import '../widgets/disclaimer_dialog.dart';
 import '../widgets/draggable_fab.dart';
@@ -14,8 +15,9 @@ import 'eagate_import_screen.dart';
 
 const _bpimHost = 'bpi2.poyashi.me';
 
-/// 裏側での取得は Android だけ。ほかの環境では、引っ張ると Web のインポートの面が開く
-final _backgroundImport = defaultTargetPlatform == TargetPlatform.android;
+/// 裏側での取得と端末の Google アカウントでのログインは Android だけ。
+/// ほかの環境では、Web が従来の動作をする
+final _isAndroid = defaultTargetPlatform == TargetPlatform.android;
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -127,6 +129,16 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     return loggedIn == null ? null : scrape();
+  }
+
+  /// ID トークンは BPIM2 のページにだけ渡す。選んでいる間に移動していたら捨てる
+  Future<Map<String, String>> _onGoogleSignIn(
+    InAppWebViewController controller,
+  ) async {
+    const denied = {'status': 'unavailable'};
+    if (!await _isOnBpim(controller)) return denied;
+    final result = await signInWithDeviceGoogle();
+    return await _isOnBpim(controller) ? result : denied;
   }
 
   Future<bool> _isOnBpim(InAppWebViewController controller) async {
@@ -263,16 +275,21 @@ class _HomeScreenState extends State<HomeScreen> {
                   // Web はこれを見て、アプリ向けの表示と動作に切り替える
                   UserScript(
                     source:
-                        'window.bpimApp = { backgroundImport: $_backgroundImport };',
+                        'window.bpimApp = '
+                        '{ backgroundImport: $_isAndroid, googleSignIn: $_isAndroid };',
                     injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
                   ),
                 ]),
                 onWebViewCreated: (c) {
                   _bpiController = c;
-                  if (!_backgroundImport) return;
+                  if (!_isAndroid) return;
                   c.addJavaScriptHandler(
                     handlerName: 'startImport',
                     callback: (_) => _onStartImport(c),
+                  );
+                  c.addJavaScriptHandler(
+                    handlerName: 'googleSignIn',
+                    callback: (_) => _onGoogleSignIn(c),
                   );
                 },
                 onLoadStop: _onPageLoaded,

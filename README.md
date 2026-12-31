@@ -10,6 +10,7 @@ beatmania IIDX の スコア管理 Web アプリ「[BPIM2](https://bpi2.poyashi.
   - eAMUSEMENT プレミアムに加入済みの場合、公式CSVを使用してスコアを取り込みます
   - eAMUSEMENT プレミアムに加入していない場合、[IIDX-Scraping-Bookmarklet](https://github.com/BPIManager/IIDX-Scraping-Bookmarklet)を使用してスコアを集計し取り込みます。(1分程度かかり、ミスカウントやプレイ時間は記録されません)
 - Android では、ダッシュボードを引っ張って更新すると裏側でスコアを取得（未ログインのときだけ eAMUSEMENT のログイン画面を表示）
+- Android では、端末に登録済みの Google アカウントを選んで BPIM2 にログイン
 
 ## ダウンロード
 
@@ -86,6 +87,8 @@ flutter build apk --release
 
 リリース用に独自の署名を行う場合は [Flutter 公式ドキュメント](https://docs.flutter.dev/deployment/android#signing-the-app) を参照してください。
 
+Google ログインで端末のアカウントを選べるようにするには、Firebase コンソール（bpimv2）に Android アプリ `com.BPIManager.bpim2_flutter` を追加し、署名に使う証明書の SHA-1 を登録してください。Google Play で配布する場合は、Play Console の「アプリの署名」にある SHA-1 も必要です。未登録のときは、従来のログイン画面が開きます。
+
 #### Windows
 
 ```bash
@@ -114,6 +117,7 @@ flutter run   # 接続中のデバイス / エミュレータで起動
 | WebView                | flutter_inappwebview      |
 | 設定の永続化           | shared_preferences        |
 | 外部リンクの起動       | url_launcher              |
+| Google ログイン        | google_sign_in            |
 | アイコン生成           | flutter_launcher_icons    |
 | スプラッシュ画面       | flutter_native_splash     |
 
