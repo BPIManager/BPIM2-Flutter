@@ -1,12 +1,23 @@
+import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import '../auth/device_google_sign_in.dart';
+import '../eagate/background_scraper.dart';
 import '../widgets/disclaimer_dialog.dart';
 import '../widgets/draggable_fab.dart';
 import '../widgets/external_links.dart';
 import '../widgets/keyboard_inset.dart';
 import 'eagate_import_screen.dart';
+
+const _bpimHost = 'bpi2.poyashi.me';
+
+/// 裏側での取得と端末の Google アカウントでのログインは Android だけ。
+/// ほかの環境では、Web が従来の動作をする
+final _isAndroid = defaultTargetPlatform == TargetPlatform.android;
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -18,6 +29,7 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   InAppWebViewController? _bpiController;
   bool _importing = false;
+  bool _scraping = false;
   String? _pendingCsv;
 
   final _settings = InAppWebViewSettings(
@@ -34,22 +46,120 @@ class _HomeScreenState extends State<HomeScreen> {
         'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
   );
 
+  Future<bool> _confirmDisclaimer() async {
+    if (await isDisclaimerAccepted()) return true;
+    return mounted && await showDisclaimerDialog(context);
+  }
+
   Future<void> _onFabPressed() async {
     if (_importing) return;
+    if (!await _confirmDisclaimer() || !mounted) return;
 
-    final accepted = await isDisclaimerAccepted();
-    if (!accepted && mounted) {
-      final ok = await showDisclaimerDialog(context);
-      if (!ok) return;
-    }
-
-    if (!mounted) return;
     final csv = await Navigator.push<String>(
       context,
       MaterialPageRoute(builder: (_) => const EagateImportScreen()),
     );
     if (csv == null || !mounted) return;
     await _importCsv(csv);
+  }
+
+  /// Web の画面を引っ張ったときに呼ばれる。取得を始めたら true
+  Future<bool> _onStartImport(InAppWebViewController controller) async {
+    if (_importing || _scraping) return false;
+    _scraping = true;
+    if (!await _isOnBpim(controller) || !mounted) {
+      _scraping = false;
+      return false;
+    }
+    unawaited(_importInBackground(controller));
+    return true;
+  }
+
+  Future<void> _importInBackground(InAppWebViewController controller) async {
+    void notify(Map<String, Object> event) =>
+        unawaited(_notifyWeb(controller, event));
+    try {
+      if (!await _confirmDisclaimer()) return;
+      notify({'type': 'connecting'});
+      final result = await _scrapeWithLogin(notify);
+      switch (result) {
+        case null:
+          notify({'type': 'cancel'});
+        case ScrapeSucceeded(:final csv):
+          final received = await _notifyWeb(controller, {
+            'type': 'done',
+            'csv': csv,
+          });
+          // 読み込み中などで Web が受け取れなければ、インポートの画面から入れる
+          if (!received && mounted) await _importCsv(csv);
+        case ScrapeNeedsLogin():
+          notify({'type': 'error', 'reason': ScrapeFailure.login.name});
+        case ScrapeFailed(:final reason):
+          notify({'type': 'error', 'reason': reason.name});
+      }
+    } catch (e) {
+      debugPrint('裏側での取得に失敗: $e');
+      notify({'type': 'error', 'reason': ScrapeFailure.scraper.name});
+    } finally {
+      _scraping = false;
+    }
+  }
+
+  /// ログインが必要なら画面を出し、済んだら裏側で取り直す。途中で閉じられたら null
+  Future<ScrapeResult?> _scrapeWithLogin(
+    void Function(Map<String, Object> event) notify,
+  ) async {
+    Future<ScrapeResult> scrape() => BackgroundScraper(
+      onProgress: (p) => notify({
+        'type': 'progress',
+        'level': p.level,
+        'page': p.page,
+        'songs': p.songs,
+      }),
+    ).run();
+
+    final result = await scrape();
+    if (result is! ScrapeNeedsLogin || !mounted) return result;
+    final loggedIn = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const EagateImportScreen(loginOnly: true),
+      ),
+    );
+    return loggedIn == null ? null : scrape();
+  }
+
+  /// ID トークンは BPIM2 のページにだけ渡す。選んでいる間に移動していたら捨てる
+  Future<Map<String, String>> _onGoogleSignIn(
+    InAppWebViewController controller,
+  ) async {
+    const denied = {'status': 'unavailable'};
+    if (!await _isOnBpim(controller)) return denied;
+    final result = await signInWithDeviceGoogle();
+    return await _isOnBpim(controller) ? result : denied;
+  }
+
+  Future<bool> _isOnBpim(InAppWebViewController controller) async {
+    final url = await controller.getUrl();
+    return url?.scheme == 'https' && url?.host == _bpimHost;
+  }
+
+  /// 状況を BPIM2 のページへ送る。ページが受け取ったら true
+  Future<bool> _notifyWeb(
+    InAppWebViewController controller,
+    Map<String, Object> event,
+  ) async {
+    if (!mounted || !await _isOnBpim(controller)) return false;
+    final received = await controller.evaluateJavascript(
+      source:
+          '''
+      !window.dispatchEvent(new CustomEvent('bpim:import', {
+        cancelable: true,
+        detail: ${jsonEncode(event)},
+      }));
+      ''',
+    );
+    return received == true;
   }
 
   Future<void> _importCsv(String csv) async {
@@ -59,7 +169,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _pendingCsv = csv;
     });
     await _bpiController!.loadUrl(
-      urlRequest: URLRequest(url: WebUri('https://bpi2.poyashi.me/import')),
+      urlRequest: URLRequest(url: WebUri('https://$_bpimHost/import')),
     );
   }
 
@@ -156,10 +266,30 @@ class _HomeScreenState extends State<HomeScreen> {
             children: [
               InAppWebView(
                 initialUrlRequest: URLRequest(
-                  url: WebUri('https://bpi2.poyashi.me/'),
+                  url: WebUri('https://$_bpimHost/'),
                 ),
                 initialSettings: _settings,
-                onWebViewCreated: (c) => _bpiController = c,
+                initialUserScripts: UnmodifiableListView([
+                  // Web はこれを見て、アプリ向けの表示と動作に切り替える
+                  UserScript(
+                    source:
+                        'window.bpimApp = '
+                        '{ backgroundImport: $_isAndroid, googleSignIn: $_isAndroid };',
+                    injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+                  ),
+                ]),
+                onWebViewCreated: (c) {
+                  _bpiController = c;
+                  if (!_isAndroid) return;
+                  c.addJavaScriptHandler(
+                    handlerName: 'startImport',
+                    callback: (_) => _onStartImport(c),
+                  );
+                  c.addJavaScriptHandler(
+                    handlerName: 'googleSignIn',
+                    callback: (_) => _onGoogleSignIn(c),
+                  );
+                },
                 onLoadStop: _onPageLoaded,
                 onCreateWindow: _onCreateWindow,
                 shouldOverrideUrlLoading: _onNavigate,
@@ -171,25 +301,27 @@ class _HomeScreenState extends State<HomeScreen> {
                   right: 0,
                   child: LinearProgressIndicator(),
                 ),
-              Positioned.fill(
-                child: DraggableFab(
-                  child: FloatingActionButton(
-                    onPressed: _importing ? null : _onFabPressed,
-                    backgroundColor: const Color(0xFF260606),
-                    foregroundColor: Colors.white,
-                    child: _importing
-                        ? const SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: CircularProgressIndicator(
-                              color: Colors.white,
-                              strokeWidth: 2,
-                            ),
-                          )
-                        : const Icon(Icons.sync),
+              // Android は画面を引っ張って取り込むので、ボタンは出さない
+              if (!_isAndroid)
+                Positioned.fill(
+                  child: DraggableFab(
+                    child: FloatingActionButton(
+                      onPressed: _importing ? null : _onFabPressed,
+                      backgroundColor: const Color(0xFF260606),
+                      foregroundColor: Colors.white,
+                      child: _importing
+                          ? const SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                                strokeWidth: 2,
+                              ),
+                            )
+                          : const Icon(Icons.sync),
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         ),

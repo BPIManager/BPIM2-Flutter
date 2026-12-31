@@ -1,11 +1,15 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import '../eagate/eagate_page.dart';
+import '../eagate/scraper_message.dart';
 import '../widgets/keyboard_inset.dart';
 
+/// eAMUSEMENT GATE を開き、必要ならログインしてもらってスコアを取る。閉じるときに CSV を返す。
+/// [loginOnly] のときは取得せず、ログインが済んだら空文字を返して閉じる。
 class EagateImportScreen extends StatefulWidget {
-  const EagateImportScreen({super.key});
+  const EagateImportScreen({super.key, this.loginOnly = false});
+
+  final bool loginOnly;
 
   @override
   State<EagateImportScreen> createState() => _EagateImportScreenState();
@@ -16,32 +20,14 @@ class _EagateImportScreenState extends State<EagateImportScreen> {
   bool _processing = false;
   String _statusText = '';
 
-  final _scoreUrl = WebUri(
-    'https://p.eagate.573.jp/game/2dx/34/djdata/score_download.html?style=SP',
-  );
-
-  final _settings = InAppWebViewSettings(
-    javaScriptEnabled: true,
-    domStorageEnabled: true,
-    databaseEnabled: true,
-    mediaPlaybackRequiresUserGesture: false,
-    allowsInlineMediaPlayback: true,
-  );
-
   Future<void> _onPageLoaded(
     InAppWebViewController controller,
     WebUri? url,
   ) async {
     if (_processing) return;
 
-    final bodyText =
-        await controller.evaluateJavascript(
-              source: 'document.body?.innerText ?? ""',
-            )
-            as String?;
-
-    final loginRequired =
-        bodyText?.contains('ご利用にはe-amusementへのログインが必要です。') == true;
+    final loginRequired = await isLoginRequired(controller);
+    if (_processing || !mounted) return;
 
     if (loginRequired) {
       if (mounted) {
@@ -55,7 +41,13 @@ class _EagateImportScreenState extends State<EagateImportScreen> {
 
     if (mounted) setState(() => _loginRequired = false);
 
-    if (url?.toString().contains('score_download') != true) return;
+    if (!isScorePage(url)) return;
+
+    if (widget.loginOnly) {
+      _processing = true;
+      if (mounted) Navigator.pop(context, '');
+      return;
+    }
 
     if (mounted) {
       setState(() {
@@ -76,18 +68,8 @@ class _EagateImportScreenState extends State<EagateImportScreen> {
   }
 
   Future<void> _tryExtractCsv(InAppWebViewController controller) async {
-    final csvValue =
-        await controller.evaluateJavascript(
-              source: '''
-      (function() {
-        const ta = document.querySelector('textarea#score_data');
-        return ta && ta.value ? ta.value : null;
-      })();
-    ''',
-            )
-            as String?;
-
-    if (csvValue != null && csvValue.isNotEmpty) {
+    final csvValue = await readOfficialCsv(controller);
+    if (csvValue != null) {
       _previewCsv(csvValue, source: 'textarea#score_data');
       if (mounted) Navigator.pop(context, csvValue);
       return;
@@ -95,31 +77,24 @@ class _EagateImportScreenState extends State<EagateImportScreen> {
 
     // Fallback: scraper.js
     if (mounted) setState(() => _statusText = 'スクレイパーを実行中...');
-    final js = await rootBundle.loadString('assets/scraper.js');
-    final script = js.replaceFirst('"__MODE__"', '"all"');
-    await controller.evaluateJavascript(source: script);
+    await startScraper(controller);
   }
 
   void _onScraperMessage(String raw) {
-    final msg = jsonDecode(raw) as Map<String, dynamic>;
-    switch (msg['type']) {
-      case 'progress':
+    switch (ScraperMessage.parse(raw)) {
+      case ScraperProgress(:final level, :final page, :final songs):
         if (mounted) {
-          setState(() {
-            _statusText =
-                '${msg['level']} (${msg['page']}ページ目) ${msg['songs']}曲';
-          });
+          setState(() => _statusText = '$level ($pageページ目) $songs曲');
         }
-      case 'done':
-        final csv = msg['csv'] as String;
+      case ScraperDone(:final csv):
         _previewCsv(csv, source: 'scraper.js');
         if (mounted) Navigator.pop(context, csv);
-      case 'error':
+      case ScraperError(:final message):
         if (mounted) {
           setState(() => _processing = false);
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('エラー: ${msg['message']}'),
+              content: Text('エラー: $message'),
               backgroundColor: Colors.red,
             ),
           );
@@ -144,11 +119,11 @@ class _EagateImportScreenState extends State<EagateImportScreen> {
         child: Stack(
         children: [
           InAppWebView(
-            initialUrlRequest: URLRequest(url: _scoreUrl),
-            initialSettings: _settings,
+            initialUrlRequest: URLRequest(url: eagateScoreUrl),
+            initialSettings: eagateSettings(),
             onWebViewCreated: (controller) {
               controller.addJavaScriptHandler(
-                handlerName: 'ScraperChannel',
+                handlerName: scraperChannel,
                 callback: (args) {
                   if (args.isNotEmpty) _onScraperMessage(args[0] as String);
                 },
@@ -163,16 +138,24 @@ class _EagateImportScreenState extends State<EagateImportScreen> {
               right: 0,
               child: Material(
                 color: Colors.orange.shade700,
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
                   child: Row(
                     children: [
-                      Icon(Icons.lock_outline, color: Colors.white, size: 18),
-                      SizedBox(width: 8),
+                      const Icon(Icons.lock_outline, color: Colors.white, size: 18),
+                      const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'ログインが必要です。ログイン後、自動的にスコアを取得します。',
-                          style: TextStyle(color: Colors.white, fontSize: 13),
+                          widget.loginOnly
+                              ? 'ログインが必要です。ログイン後、裏側でスコアを取得します。'
+                              : 'ログインが必要です。ログイン後、自動的にスコアを取得します。',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                          ),
                         ),
                       ),
                     ],
