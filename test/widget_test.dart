@@ -1,3 +1,4 @@
+import 'package:bpim2_flutter/eagate/scraper_message.dart';
 import 'package:bpim2_flutter/widgets/draggable_fab.dart';
 import 'package:bpim2_flutter/widgets/external_links.dart';
 import 'package:bpim2_flutter/widgets/keyboard_inset.dart';
@@ -6,6 +7,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test('scraper.js のメッセージを読み分ける', () {
+    final progress = ScraperMessage.parse(
+      '{"type":"progress","level":"☆12","page":2,"songs":340}',
+    );
+    expect(progress, isA<ScraperProgress>().having((p) => p.songs, 'songs', 340));
+    final done = ScraperMessage.parse(
+      '{"type":"done","csv":"a,b","songs":1,"pages":1}',
+    );
+    expect(done, isA<ScraperDone>().having((d) => d.csv, 'csv', 'a,b'));
+    expect(
+      ScraperMessage.parse('{"type":"error","message":"HTTP 500"}'),
+      isA<ScraperError>().having((e) => e.message, 'message', 'HTTP 500'),
+    );
+  });
+
   test('Notion は外で開き、BPIM2 とログインの画面はアプリ内に残す', () {
     bool external(String url) => isExternalLink(Uri.parse(url));
     expect(external('https://www.notion.so/BPIM2-abc'), isTrue);
