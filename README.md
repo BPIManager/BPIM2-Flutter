@@ -6,10 +6,11 @@ beatmania IIDX の スコア管理 Web アプリ「[BPIM2](https://bpi2.poyashi.
 ## 機能
 
 - BPIM2 の全機能をネイティブアプリとして利用
-- eAMUSEMENT GATE からスコアを自動取得してワンタップでインポート（右下の更新ボタンから実行）
+- eAMUSEMENT GATE からスコアを自動取得してインポート
   - eAMUSEMENT プレミアムに加入済みの場合、公式CSVを使用してスコアを取り込みます
   - eAMUSEMENT プレミアムに加入していない場合、[IIDX-Scraping-Bookmarklet](https://github.com/BPIManager/IIDX-Scraping-Bookmarklet)を使用してスコアを集計し取り込みます。(1分程度かかり、ミスカウントやプレイ時間は記録されません)
-- Android では、ダッシュボードを引っ張って更新すると裏側でスコアを取得（未ログインのときだけ eAMUSEMENT のログイン画面を表示）
+  - Android: ダッシュボードを下へ引っ張ると、裏側で取得します（未ログインのときだけ eAMUSEMENT のログイン画面を表示）
+  - Android 以外: 右下の更新ボタンから実行します
 - Android では、端末に登録済みの Google アカウントを選んで BPIM2 にログイン
 
 ## ダウンロード

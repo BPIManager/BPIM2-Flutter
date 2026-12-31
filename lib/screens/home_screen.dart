@@ -52,7 +52,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _onFabPressed() async {
-    if (_importing || _scraping) return;
+    if (_importing) return;
     if (!await _confirmDisclaimer() || !mounted) return;
 
     final csv = await Navigator.push<String>(
@@ -71,7 +71,6 @@ class _HomeScreenState extends State<HomeScreen> {
       _scraping = false;
       return false;
     }
-    setState(() {});
     unawaited(_importInBackground(controller));
     return true;
   }
@@ -103,7 +102,6 @@ class _HomeScreenState extends State<HomeScreen> {
       notify({'type': 'error', 'reason': ScrapeFailure.scraper.name});
     } finally {
       _scraping = false;
-      if (mounted) setState(() {});
     }
   }
 
@@ -303,25 +301,27 @@ class _HomeScreenState extends State<HomeScreen> {
                   right: 0,
                   child: LinearProgressIndicator(),
                 ),
-              Positioned.fill(
-                child: DraggableFab(
-                  child: FloatingActionButton(
-                    onPressed: _importing || _scraping ? null : _onFabPressed,
-                    backgroundColor: const Color(0xFF260606),
-                    foregroundColor: Colors.white,
-                    child: _importing || _scraping
-                        ? const SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: CircularProgressIndicator(
-                              color: Colors.white,
-                              strokeWidth: 2,
-                            ),
-                          )
-                        : const Icon(Icons.sync),
+              // Android は画面を引っ張って取り込むので、ボタンは出さない
+              if (!_isAndroid)
+                Positioned.fill(
+                  child: DraggableFab(
+                    child: FloatingActionButton(
+                      onPressed: _importing ? null : _onFabPressed,
+                      backgroundColor: const Color(0xFF260606),
+                      foregroundColor: Colors.white,
+                      child: _importing
+                          ? const SizedBox(
+                              width: 24,
+                              height: 24,
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                                strokeWidth: 2,
+                              ),
+                            )
+                          : const Icon(Icons.sync),
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         ),
