@@ -12,6 +12,7 @@ beatmania IIDX の スコア管理 Web アプリ「[BPIM2](https://bpi2.poyashi.
   - Android: ダッシュボードを下へ引っ張ると、裏側で取得します（未ログインのときだけ eAMUSEMENT のログイン画面を表示）
   - Android 以外: 右下の更新ボタンから実行します
 - Android では、端末に登録済みの Google アカウントを選んで BPIM2 にログイン
+- Google Play から入れた Android 版では、新しいバージョンをアプリの中で更新（1 日 1 回まで案内）し、スコアの更新後に評価をお願い（3 回目から、90 日に 1 回まで）
 
 ## ダウンロード
 
@@ -142,6 +143,8 @@ flutter run   # 接続中のデバイス / エミュレータで起動
 | 設定の永続化           | shared_preferences        |
 | 外部リンクの起動       | url_launcher              |
 | Google ログイン        | google_sign_in            |
+| アプリ内での更新       | in_app_update             |
+| アプリ内での評価       | in_app_review             |
 | アイコン生成           | flutter_launcher_icons    |
 | スプラッシュ画面       | flutter_native_splash     |
 

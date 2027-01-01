@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import '../auth/device_google_sign_in.dart';
 import '../eagate/background_scraper.dart';
+import '../play/app_updater.dart';
+import '../play/review_prompter.dart';
 import '../widgets/disclaimer_dialog.dart';
 import '../widgets/draggable_fab.dart';
 import '../widgets/external_links.dart';
@@ -45,6 +47,27 @@ class _HomeScreenState extends State<HomeScreen> {
     userAgent:
         'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
   );
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_isAndroid) return;
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => unawaited(_offerUpdate()),
+    );
+  }
+
+  Future<void> _offerUpdate() async {
+    if (!await downloadAppUpdate() || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('新しいバージョンの準備ができました'),
+        duration: Duration(days: 1),
+        action: SnackBarAction(label: '再起動', onPressed: restartToUpdate),
+        showCloseIcon: true,
+      ),
+    );
+  }
 
   Future<bool> _confirmDisclaimer() async {
     if (await isDisclaimerAccepted()) return true;
@@ -281,6 +304,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 onWebViewCreated: (c) {
                   _bpiController = c;
                   if (!_isAndroid) return;
+                  // 更新した件数のモーダルを閉じたときに、Web が呼ぶ
+                  c.addJavaScriptHandler(
+                    handlerName: 'scoresUpdated',
+                    callback: (_) async {
+                      if (await _isOnBpim(c)) await onScoresUpdated();
+                    },
+                  );
                   c.addJavaScriptHandler(
                     handlerName: 'startImport',
                     callback: (_) => _onStartImport(c),
