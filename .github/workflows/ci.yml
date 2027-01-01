@@ -91,18 +91,21 @@ jobs:
           echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
       # ビルド番号は実行のたびに増える番号にして、必ず前のリリースより新しくする
-      - name: Build APK (release)
+      - name: Build APK and App Bundle (release)
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ github.event_name == 'push' && secrets.ANDROID_KEYSTORE_PASSWORD || 'throwaway' }}
-        run: flutter build apk --release --build-number=${{ github.run_number }}
+        run: |
+          flutter build apk --release --build-number=${{ github.run_number }}
+          flutter build appbundle --release --build-number=${{ github.run_number }}
 
       - name: Verify signature
         run: |
           signer=$("$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs \
             build/app/outputs/flutter-apk/app-release.apk)
+          signer+=$'\n'$(keytool -printcert -jarfile build/app/outputs/bundle/release/app-release.aab)
           echo "$signer"
-          if grep -q "CN=Android Debug" <<< "$signer"; then
-            echo "::error::デバッグ用の鍵で署名されています"
+          if [[ "$signer" != *"CN=BPIM2"*"CN=BPIM2"* ]] || grep -q "CN=Android Debug" <<< "$signer"; then
+            echo "::error::リリース用の鍵で署名されていません"
             exit 1
           fi
 
@@ -113,6 +116,13 @@ jobs:
         with:
           name: android-apk
           path: bpim2-flutter-android.apk
+
+      # Google Play に出すファイル。実行結果の画面（Artifacts）から取る
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: android-aab
+          path: build/app/outputs/bundle/release/app-release.aab
 
   # GitHub Release の作成。tag push (v*.*.*) の場合はそのタグ名を、
   # master への通常 push の場合は build-YYYYMMDD-HHMMSS-<sha> を自動生成してタグ付けする。
@@ -168,7 +178,7 @@ jobs:
             2. 「提供元不明のアプリ」のインストールを許可
             3. APK をタップしてインストール
 
-            > 「既存のパッケージと競合する」と出てインストールできないときは、前のバージョンをアンインストールしてから入れてください。署名が変わったためで、必要なのは一度だけです。スコアはサーバーにあるので消えません（ログインはし直しになります）。
+            > 1.2.0 以前とは別のアプリとして入ります。古いアプリ（bpim2_flutter）は削除して、新しいアプリ（BPIM2）でログインし直してください。スコアはサーバーにあるので消えません。
             > 詳しくは [README](https://github.com/${{ github.repository }}/blob/master/README.md) のセキュリティ注意事項をご確認ください。
           files: |
             dist/bpim2-flutter-android.apk

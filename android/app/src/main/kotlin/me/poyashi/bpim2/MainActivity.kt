@@ -1,4 +1,4 @@
-package com.BPIManager.bpim2_flutter
+package me.poyashi.bpim2
 
 import io.flutter.embedding.android.FlutterActivity
 

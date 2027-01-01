@@ -2,7 +2,7 @@ name: bpim2_flutter
 description: "BPIM2 App"
 publish_to: "none"
 
-version: 1.2.0+3
+version: 1.3.0+4
 
 environment:
   sdk: ^3.11.4
